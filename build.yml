@@ -1,0 +1,71 @@
+name: Build Effects Random
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    name: Windows (VST3 + Standalone)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      # Sin -G: CMake usa el Visual Studio que tenga el runner (ahora VS 2026)
+      - name: Configure CMake
+        run: cmake -B build -A x64
+
+      - name: Build Release
+        run: cmake --build build --config Release --parallel
+
+      - name: Stage Artifacts
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/VST3
+          New-Item -ItemType Directory -Force -Path dist/Standalone
+          Copy-Item -Recurse -Force "build/EffectsRandom_artefacts/Release/VST3/Effects Random.vst3" "dist/VST3/"
+          Copy-Item -Force "build/EffectsRandom_artefacts/Release/Standalone/Effects Random.exe" "dist/Standalone/"
+
+      - name: Upload Windows VST3 Artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: EffectsRandom-Windows-VST3
+          path: dist/
+
+  build-macos:
+    name: macOS (VST3 + AU Universal)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Configure CMake
+        run: cmake -B build -G Xcode -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+
+      - name: Build Release
+        run: cmake --build build --config Release --parallel
+
+      - name: Ad-hoc Code Sign
+        run: |
+          codesign --force --deep --sign - "build/EffectsRandom_artefacts/Release/VST3/Effects Random.vst3"
+          codesign --force --deep --sign - "build/EffectsRandom_artefacts/Release/AU/Effects Random.component"
+          codesign --force --deep --sign - "build/EffectsRandom_artefacts/Release/Standalone/Effects Random.app"
+
+      # Se comprime con ditto para no perder permisos ni firmas (upload-artifact no los conserva)
+      - name: Stage Artifacts
+        run: |
+          mkdir -p dist/VST3 dist/AU dist/Standalone
+          cp -R "build/EffectsRandom_artefacts/Release/VST3/Effects Random.vst3" dist/VST3/
+          cp -R "build/EffectsRandom_artefacts/Release/AU/Effects Random.component" dist/AU/
+          cp -R "build/EffectsRandom_artefacts/Release/Standalone/Effects Random.app" dist/Standalone/
+          ditto -c -k --sequesterRsrc --keepParent dist EffectsRandom-macOS.zip
+
+      - name: Upload macOS Artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: EffectsRandom-macOS
+          path: EffectsRandom-macOS.zip
